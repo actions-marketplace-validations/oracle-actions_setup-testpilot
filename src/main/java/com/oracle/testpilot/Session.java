@@ -9,19 +9,9 @@ package com.oracle.testpilot;
 import com.oracle.testpilot.exception.TestPilotException;
 import com.oracle.testpilot.json.JSON;
 import com.oracle.testpilot.json.JSONArray;
-import com.oracle.testpilot.model.Action;
-import com.oracle.testpilot.model.Database;
-import com.oracle.testpilot.model.GitHubCommittedFiles;
-import com.oracle.testpilot.model.GitHubFilename;
-import com.oracle.testpilot.model.GitHubPullRequestCommits;
-import com.oracle.testpilot.model.OAuthToken;
-import com.oracle.testpilot.model.TechnologyType;
+import com.oracle.testpilot.model.*;
 
-import java.io.BufferedOutputStream;
-import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.PrintWriter;
+import java.io.*;
 import java.net.ProxySelector;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -54,6 +44,7 @@ public class Session {
 	private final String githubOutput;
 
 	private final String runID;
+	private final String jobID;
 	private final String apiHOST;
 	private String token;
 	private final String clientId;
@@ -61,10 +52,16 @@ public class Session {
 	private String users;
 	private String technologyType;
 
+	private ConnectionStringFormat connectionStringFormat;
+
+	private boolean useDoubleQuotesForConnectionStringSuffix;
+
 	private String prefixList;
 	private String owner;
+	private String ownerType; // User or Organization
 	private String repository;
 	private String pullRequestNumber;
+	private String githubToken;
 
 	public Session(final String[] args) {
 		// ---------------------------------------------------------------------------------------------------------------------
@@ -84,6 +81,14 @@ public class Session {
 		// number does not change if you re-run the workflow run.
 		// see https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#github-context
 		runID = System.getenv("RUNID");
+		// ---------------------------------------------------------------------------------------------------------------------
+		// JOBID:
+		// The check run ID of the current job.
+		// env:
+		//   JOBID: ${{ job.check_run_id }}
+		// job.check_run_id: The check run ID of the current job.
+		// see https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context
+		jobID = System.getenv("JOBID");
 		// ---------------------------------------------------------------------------------------------------------------------
 		// API_HOST:
 		// URL targeting the private internal REST API endpoints to create and delete a user schema to be used to
@@ -123,16 +128,32 @@ public class Session {
 					action = DELETE;
 					break;
 
+				case "--create-registration-token":
+					action = CREATE_REGISTRATION_TOKEN;
+					break;
+
+				case "--github-token":
+					if (i + 1 < args.length) {
+						githubToken = args[++i];
+					}
+					else {
+						throw new TestPilotException(USER_MISSING_PARAMETER,
+								new IllegalArgumentException("Missing value for --github-token parameter"));
+					}
+					break;
+
 				case "--user":
 					if (i + 1 < args.length) {
 						users = args[++i];
 
 						if(users.length() > MAX_USERS_LENGTH) {
-							throw new TestPilotException(USER_PARAMETER_TOO_LONG, new IllegalArgumentException("Value for --user parameter is too long, maximum length: "+MAX_USERS_LENGTH));
+							throw new TestPilotException(USER_PARAMETER_TOO_LONG,
+									new IllegalArgumentException("Value for --user parameter is too long, maximum length: "+MAX_USERS_LENGTH));
 						}
 					}
 					else {
-						throw new TestPilotException(USER_MISSING_PARAMETER, new IllegalArgumentException("Missing value for --user parameter"));
+						throw new TestPilotException(USER_MISSING_PARAMETER,
+								new IllegalArgumentException("Missing value for --user parameter"));
 					}
 					break;
 
@@ -147,8 +168,8 @@ public class Session {
 								case "autonomous-transaction-processing-serverless-26ai":
 								case "base-database-service-19c":
 								case "base-database-service-21c":
-								case "base-database-service-23ai":
 								case "base-database-service-26ai":
+								case "base-database-service-26ai-rac":
 									break;
 
 								default:
@@ -157,11 +178,39 @@ public class Session {
 						}
 						catch (IllegalArgumentException iae) {
 							throw new TestPilotException(WRONG_OCI_SERVICE_PARAMETER,
-									new IllegalArgumentException("--oci-service must be either autonomous-transaction-processing-serverless-19c, autonomous-transaction-processing-serverless-26ai, base-database-service-19c, base-database-service-21c, base-database-service-26ai, or base-database-service-23ai"));
+									new IllegalArgumentException("--oci-service must be either autonomous-transaction-processing-serverless-19c, autonomous-transaction-processing-serverless-26ai, base-database-service-19c, base-database-service-21c, base-database-service-26ai, or base-database-service-26ai-rac"));
 						}
 					}
 					else {
 						throw new TestPilotException(OCI_SERVICE_MISSING_PARAMETER, new IllegalArgumentException("Missing value for --oci-service parameter"));
+					}
+					break;
+
+				case "--connection-string-format":
+					if (i + 1 < args.length) {
+						final String temp = args[++i];
+
+						if("tns".equalsIgnoreCase(temp)) {
+							connectionStringFormat = ConnectionStringFormat.TNS;
+						} else {
+							connectionStringFormat = ConnectionStringFormat.EASY_CONNECT;
+						}
+					}
+					else {
+						throw new TestPilotException(CONNECTION_STRING_FORMAT_MISSING_PARAMETER,
+								new IllegalArgumentException("Missing value for --connection-string-format parameter"));
+					}
+					break;
+
+				case "--surround-connection-string-with-double-quotes":
+					if (i + 1 < args.length) {
+						final String temp = args[++i];
+
+						useDoubleQuotesForConnectionStringSuffix = "true".equalsIgnoreCase(temp);
+					}
+					else {
+						throw new TestPilotException(SURROUND_CONNECTION_STRING_WITH_DOUBLE_QUOTES_MISSING_PARAMETER,
+								new IllegalArgumentException("Missing value for --surround-connection-string-with-double-quotes parameter"));
 					}
 					break;
 
@@ -174,7 +223,8 @@ public class Session {
 						prefixList = args[++i];
 					}
 					else {
-						throw new TestPilotException(PREFIX_LIST_MISSING_PARAMETER, new IllegalArgumentException("Missing value for --prefix-list parameter"));
+						throw new TestPilotException(PREFIX_LIST_MISSING_PARAMETER,
+								new IllegalArgumentException("Missing value for --prefix-list parameter"));
 					}
 					break;
 
@@ -183,7 +233,18 @@ public class Session {
 						owner = args[++i];
 					}
 					else {
-						throw new TestPilotException(OWNER_MISSING_PARAMETER, new IllegalArgumentException("Missing value for --owner parameter"));
+						throw new TestPilotException(OWNER_MISSING_PARAMETER,
+								new IllegalArgumentException("Missing value for --owner parameter"));
+					}
+					break;
+
+				case "--owner-type":
+					if (i + 1 < args.length) {
+						ownerType = args[++i];
+					}
+					else {
+						throw new TestPilotException(OWNER_TYPE_MISSING_PARAMETER,
+								new IllegalArgumentException("Missing value for --owner-type parameter"));
 					}
 					break;
 
@@ -216,16 +277,24 @@ public class Session {
 	private void displayUsage() {
 		System.out.println("""
 				Usage: setup-testpilot <action> <options...>
-								
+				
 				Action:
 				--create: to provision the requested Oracle Cloud Infrastructure service to test
 				    Options:
-				    --oci-service <value>      OCI service type (autonomous-transaction-processing-serverless, base-database-service-19c, base-database-service-21c, base-database-service-23ai)
+				    --oci-service <value>      OCI service type (autonomous-transaction-processing-serverless-26ai, autonomous-transaction-processing-serverless-19c, base-database-service-26ai, base-database-service-26ai-rac, base-database-service-19c, base-database-service-21c)
 				    --user <user>              user name to be used (if several, then comma separated list without any space)
+				    --connection-string-format requested connection string format (easy-connect*, or tns)
+				    --surround-connection-string-with-double-quotes tells if the connection string must be surrounded with double quotes (false*, or true)
+				
 				--delete: to de-provision the Oracle Cloud Infrastructure service
 				    Options:
-				    --oci-service <value>      OCI service type (autonomous-transaction-processing-serverless, base-database-service-19c, base-database-service-21c, base-database-service-23ai)
+				    --oci-service <value>      OCI service type (autonomous-transaction-processing-serverless-26ai, autonomous-transaction-processing-serverless-19c, base-database-service-26ai, base-database-service-26ai-rac, base-database-service-19c, base-database-service-21c)
 				    --user <user>              user name to be used (if several, then comma separated list without any space)
+				
+				--create-registration-token: to create a self-hosted runner registration token
+					Options:
+					--github-token <value>     the github token
+				
 				--skip-testing
 				    Options:
 					--owner <owner>            GitHub project owner
@@ -247,11 +316,148 @@ public class Session {
 				delete();
 				break;
 
+			case CREATE_REGISTRATION_TOKEN:
+				createRegistrationToken();
+				break;
+
 			case SKIP_TESTING:
 				skipTesting();
 				break;
 		}
 	}
+
+    private void createRegistrationToken() {
+		if(githubToken == null || githubToken.isEmpty()) {
+			throw new TestPilotException(CREATE_REGISTRATION_TOKEN_MISSING_TOKEN);
+		}
+        if(clientId == null || clientId.isEmpty()) {
+			throw new TestPilotException(CREATE_REGISTRATION_TOKEN_MISSING_CLIENT_ID);
+		}
+        if(token == null || token.isEmpty()) {
+			throw new TestPilotException(CREATE_REGISTRATION_TOKEN_MISSING_CLIENT_SECRET);
+		}
+
+		try
+		{
+			// -1- retrieve GitHub Action registration token
+			//     validity: 60 minutes
+			final RegistrationToken registrationToken = getRegistrationToken();
+
+			final String uri = String.format("https://%s/ords/testpilot/tokens/github/provide-registration-token", apiHOST);
+
+			boolean done = false;
+			int retryCount = 5;
+
+			do {
+				// -2- As we need to store it within Test Pilot, retrieve an OAuth2 token...
+				setOAuth2Token();
+
+				// -3- Then store it
+				final HttpRequest request = HttpRequest.newBuilder()
+						.uri(new URI(uri))
+						.headers("Accept", "application/json",
+								"Content-Type", "application/json",
+								"Pragma", "no-cache",
+								"Cache-Control", "no-store",
+								"User-Agent", "setup-testpilot/" + Main.VERSION,
+								"Authorization", "Bearer " + token)
+						.POST(HttpRequest.BodyPublishers.ofString(
+								String.format("{\"owner\":\"%s\",\"repository\":\"%s\",\"runID\":\"%s\",\"token\":\"%s\",\"expires_at\":\"%s\"}",
+										owner, repository, runID, registrationToken.getToken(), registrationToken.getExpires_at())
+						))
+						.build();
+
+				try (HttpClient client = HttpClient
+						.newBuilder()
+						.connectTimeout(Duration.ofSeconds(ONE_MINUTE_TIMEOUT))
+						.version(HttpClient.Version.HTTP_1_1)
+						.proxy(ProxySelector.getDefault())
+						.followRedirects(HttpClient.Redirect.NORMAL)
+						.build()) {
+
+					final HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+
+					if (response.statusCode() == 201) {
+						done = true;
+					}
+					else if(response.statusCode() == 429) {
+						// too many requests (rate limiting)
+						Thread.sleep(10 * 1000L);
+					}
+					else if(response.statusCode() == 504) {
+						// Gateway time-out (load balancer)
+						// retry 5 times with 1 minute time-out each time
+						retryCount--;
+						if(retryCount == 0) {
+							throw new TestPilotException(CREATE_REGISTRATION_TOKEN_REST_ENDPOINT_ISSUE,
+									new IllegalStateException("HTTP/S status code: " + response.statusCode(),
+											new IllegalStateException(response.body())));
+						} else {
+							System.out.printf("Gateway time-out, retrying in 10 seconds...%n");
+							Thread.sleep(10 * 1000L);
+						}
+					}
+					else {
+						throw new TestPilotException(CREATE_REGISTRATION_TOKEN_REST_ENDPOINT_ISSUE,
+								new IllegalStateException("HTTP/S status code: " + response.statusCode(),
+										new IllegalStateException(response.body())));
+					}
+				}
+			} while(!done);
+		} catch (URISyntaxException e) {
+			throw new TestPilotException(WRONG_PROVIDE_REGISTRATION_TOKEN_URI, e);
+        } catch (IOException | InterruptedException e) {
+			throw new TestPilotException(WRONG_PROVIDE_REGISTRATION_TOKEN_REST_CALL, e);
+        }
+    }
+
+    private RegistrationToken getRegistrationToken() {
+		final String uri = String.format("https://api.github.com/%s/actions/runners/registration-token", getRegistrationTokenURIFragment());
+
+		try {
+			final HttpRequest request = HttpRequest.newBuilder()
+					.uri(new URI(uri))
+					.headers(
+							"Accept", "application/vnd.github+json",
+							"X-GitHub-Api-Version", "2026-03-10",
+							"User-Agent", "setup-testpilot/" + Main.VERSION,
+							"Authorization", tokenAuth(githubToken))
+					.POST(HttpRequest.BodyPublishers.ofString("{}"))
+					.build();
+
+			try (HttpClient client = HttpClient
+					.newBuilder()
+					.connectTimeout(Duration.ofSeconds(ONE_MINUTE_TIMEOUT))
+					.version(HttpClient.Version.HTTP_1_1)
+					.proxy(ProxySelector.getDefault())
+					.followRedirects(HttpClient.Redirect.NORMAL)
+					.build()) {
+
+				final HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+
+				if (response.statusCode() == 201) {
+					RegistrationToken registrationToken = new JSON<>(RegistrationToken.class).parse(response.body());
+					return registrationToken;
+				} else {
+					throw new TestPilotException(RETRIEVE_REGISTRATION_TOKEN,
+							new IllegalStateException("HTTP/S status code: " + response.statusCode()));
+				}
+			}
+        } catch (URISyntaxException e) {
+			throw new TestPilotException(WRONG_CREATE_REGISTRATION_TOKEN_URI, e);
+        }
+		catch (IOException  | InterruptedException e) {
+			throw new TestPilotException(WRONG_CREATE_REGISTRATION_TOKEN_REST_CALL, e);
+		}
+    }
+
+    private String getRegistrationTokenURIFragment() {
+		if( "Organization".equals(ownerType) ) {
+			return String.format("orgs/%s",owner);
+		} else {
+			return String.format("repos/%s/%s",owner,repository);
+		}
+    }
 
 	private void create() {
 		if (users == null || users.isEmpty()) {
@@ -267,27 +473,28 @@ public class Session {
 		try {
 			final String type = getInternalTechnologyType(technologyType);
 
-			setOAuth2Token();
-
 			final String uri = String.format("https://%s/ords/testpilot/resources/create", apiHOST);
 
-			final HttpRequest request = HttpRequest.newBuilder()
-					.uri(new URI(uri))
-					.headers("Accept", "application/json",
-							"Content-Type", "application/json",
-							"Pragma", "no-cache",
-							"Cache-Control", "no-store",
-							"User-Agent", "setup-testpilot/" + Main.VERSION,
-							"Authorization", "Bearer " + token)
-					.POST(HttpRequest.BodyPublishers.ofString(
-							String.format("{\"runID\":\"%s\",\"type\":\"%s\",\"user\":[%s]}",
-										  runID, type, buildUserList(users,true))
-					))
-					.build();
-
 			boolean done = false;
+			int retryCount = 5;
 
 			do {
+				setOAuth2Token();
+
+				final HttpRequest request = HttpRequest.newBuilder()
+						.uri(new URI(uri))
+						.headers("Accept", "application/json",
+								"Content-Type", "application/json",
+								"Pragma", "no-cache",
+								"Cache-Control", "no-store",
+								"User-Agent", "setup-testpilot/" + Main.VERSION,
+								"Authorization", "Bearer " + token)
+						.POST(HttpRequest.BodyPublishers.ofString(
+								String.format("{\"runID\":\"%s\",\"jobID\":\"%s\",\"type\":\"%s\",\"user\":[%s]}",
+										runID, jobID, type, buildUserList(users,true))
+						))
+						.build();
+
 				try (HttpClient client = HttpClient
 						.newBuilder()
 						.connectTimeout(Duration.ofSeconds(ONE_MINUTE_TIMEOUT))
@@ -310,19 +517,37 @@ public class Session {
 								Database database = new JSON<>(Database.class).parse(jsonInformation);
 								database = new JSON<>(Database.class).parse(database.getDatabase());
 
-								final String connectionString = String.format("(description=(retry_count=5)(retry_delay=1)(address=(protocol=tcps)(port=1521)(host=%s.oraclecloud.com))(connect_data=(USE_TCP_FAST_OPEN=ON)(service_name=%s_tp.adb.oraclecloud.com))(security=(ssl_server_dn_match=no)))", database.getHost(), database.getService());
+								final String connectionString = connectionStringFormat == ConnectionStringFormat.TNS ?
+										String.format("(description=(retry_count=5)(retry_delay=1)(address=(protocol=tcps)(port=1521)(host=%s.oraclecloud.com))(connect_data=(USE_TCP_FAST_OPEN=ON)(service_name=%s_tp.adb.oraclecloud.com))(security=(ssl_server_dn_match=no)))", database.getHost(), database.getService())
+										:
+										String.format("tcps://%s.oraclecloud.com:1521/%s_tp.adb.oraclecloud.com?retry_count=5&retry_delay=1&oracle.net.useTcpFastOpen=true&ssl_server_dn_match=false", database.getHost(), database.getService());
 
 								writeDatabaseInformationToGitHubOutput(database, connectionString);
 							}
 							break;
 							case TechnologyType.DB19C:
 							case TechnologyType.DB21C:
-							case TechnologyType.DB23AI:
 							case TechnologyType.DB26AI: {
 								Database database = new JSON<>(Database.class).parse(jsonInformation);
 								database = new JSON<>(Database.class).parse(database.getDatabase());
 
-								final String connectionString = String.format("%s:1521/%s", database.getHost(), database.getService());
+								final String connectionString = connectionStringFormat == ConnectionStringFormat.TNS ?
+										String.format("(description=(retry_count=3)(retry_delay=1)(address=(protocol=tcp)(port=1521)(host=%s))(connect_data=(service_name=%s)))", database.getHost(), database.getService())
+										:
+										String.format("%s:1521/%s?retry_count=3&retry_delay=1", database.getHost(), database.getService());
+
+								writeDatabaseInformationToGitHubOutput(database, connectionString);
+							}
+							break;
+							case TechnologyType.DB26AIRAC: {
+								Database database = new JSON<>(Database.class).parse(jsonInformation);
+								database = new JSON<>(Database.class).parse(database.getDatabase());
+
+								// using scan listener as the host
+								final String connectionString = connectionStringFormat == ConnectionStringFormat.TNS ?
+										String.format("(description=(connect_timeout=5)(transport_connect_timeout=3)(retry_count=3)(retry_delay=1)(address_list=(load_balance=on)(address=(protocol=tcp)(host=%s)(port=1521)))(connect_data=(service_name=%s)))", database.getHost(), database.getService())
+										:
+										String.format("%s:1521/%s?retry_count=3&retry_delay=1", database.getHost(), database.getService());
 
 								writeDatabaseInformationToGitHubOutput(database, connectionString);
 							}
@@ -339,7 +564,32 @@ public class Session {
 						// too many requests (rate limiting)
 						Thread.sleep(10 * 1000L);
 					}
+					else if(response.statusCode() == 504) {
+						// Gateway time-out (load balancer)
+						// retry 5 times with 1 minute time-out each time
+						retryCount--;
+						if(retryCount == 0) {
+							if(githubOutput != null) {
+								try (PrintWriter out = new PrintWriter(new BufferedOutputStream(new FileOutputStream(githubOutput, true)))) {
+									out.println("create=ko");
+								}
+							}
+
+							throw new TestPilotException(CREATE_DATABASE_REST_ENDPOINT_ISSUE,
+									new IllegalStateException("HTTP/S status code: " + response.statusCode(),
+											new IllegalStateException(response.body())));
+						} else {
+							System.out.printf("Gateway time-out, retrying in 10 seconds...%n");
+							Thread.sleep(10 * 1000L);
+						}
+					}
 					else {
+						if(githubOutput != null) {
+							try (PrintWriter out = new PrintWriter(new BufferedOutputStream(new FileOutputStream(githubOutput, true)))) {
+								out.println("create=ko");
+							}
+						}
+
 						throw new TestPilotException(CREATE_DATABASE_REST_ENDPOINT_ISSUE,
 								new IllegalStateException("HTTP/S status code: " + response.statusCode(),
 										new IllegalStateException(response.body())));
@@ -348,9 +598,23 @@ public class Session {
 			} while(!done);
 		}
 		catch (URISyntaxException e) {
+			if (githubOutput != null) {
+				try (PrintWriter out = new PrintWriter(new BufferedOutputStream(new FileOutputStream(githubOutput, true)))) {
+					out.println("delete=ko");
+				}
+				catch(IOException ignored) {}
+			}
+
 			throw new TestPilotException(WRONG_MAIN_CONTROLLER_URI, e);
 		}
 		catch (IOException | InterruptedException e) {
+			if (githubOutput != null) {
+				try (PrintWriter out = new PrintWriter(new BufferedOutputStream(new FileOutputStream(githubOutput, true)))) {
+					out.println("delete=ko");
+				}
+				catch(IOException ignored) {}
+			}
+
 			throw new TestPilotException(WRONG_MAIN_CONTROLLER_REST_CALL, e);
 		}
 	}
@@ -359,14 +623,25 @@ public class Session {
 		if (githubOutput != null) {
 			try (PrintWriter out = new PrintWriter(new BufferedOutputStream(new FileOutputStream(githubOutput, true)))) {
 				System.out.printf("::add-mask::%s%n", database.getPassword());
-				out.printf("""
+				if(useDoubleQuotesForConnectionStringSuffix){
+					out.printf("""
 								database_host=%s
 								database_service=%s
 								database_password=%s
 								database_version=%s
 								connection_string_suffix="%s"%n""",
-						database.getHost(), database.getService(), database.getPassword(), database.getVersion(),
-						connectionString);
+							database.getHost(), database.getService(), database.getPassword(), database.getVersion(),
+							connectionString);
+				} else {
+					out.printf("""
+								database_host=%s
+								database_service=%s
+								database_password=%s
+								database_version=%s
+								connection_string_suffix=%s%n""",
+							database.getHost(), database.getService(), database.getPassword(), database.getVersion(),
+							connectionString);
+				}
 			}
 		}
 	}
@@ -401,8 +676,8 @@ public class Session {
 								"User-Agent", "setup-testpilot/" + Main.VERSION,
 								"Authorization", "Bearer " + token)
 						.POST(HttpRequest.BodyPublishers.ofString(
-								String.format("{\"runID\":\"%s\",\"type\":\"%s\",\"user\":[%s]}",
-										runID, type, buildUserList(users,false))
+								String.format("{\"runID\":\"%s\",\"jobID\":\"%s\",\"type\":\"%s\",\"user\":[%s]}",
+										runID, jobID, type, buildUserList(users,false))
 						))
 						.build();
 
@@ -442,6 +717,12 @@ public class Session {
 						}
 					}
 					else {
+						if (githubOutput != null) {
+							try (PrintWriter out = new PrintWriter(new BufferedOutputStream(new FileOutputStream(githubOutput, true)))) {
+								out.println("delete=ko");
+							}
+						}
+
 						throw new TestPilotException(DROP_DATABASE_REST_ENDPOINT_ISSUE,
 								new IllegalStateException("HTTP/S status code: " + response.statusCode()));
 					}
@@ -449,9 +730,23 @@ public class Session {
 			} while(!done);
 		}
 		catch (URISyntaxException e) {
+			if(githubOutput != null) {
+				try (PrintWriter out = new PrintWriter(new BufferedOutputStream(new FileOutputStream(githubOutput, true)))) {
+					out.println("delete=ko");
+				}
+				catch(IOException ignored) {}
+			}
+
 			throw new TestPilotException(WRONG_MAIN_CONTROLLER_URI, e);
 		}
 		catch (IOException | InterruptedException e) {
+			if(githubOutput != null) {
+				try (PrintWriter out = new PrintWriter(new BufferedOutputStream(new FileOutputStream(githubOutput, true)))) {
+					out.println("delete=ko");
+				}
+				catch(IOException ignored) {}
+			}
+
 			throw new TestPilotException(WRONG_MAIN_CONTROLLER_REST_CALL, e);
 		}
 	}
@@ -459,7 +754,7 @@ public class Session {
 	private boolean badChars(final String users) {
 		for(int i = 0; i < users.length(); i++) {
 			final char c = users.charAt(i);
-			if( !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == ',' || c == '-' || c == ':' || (c >= '0' && c <= '9')) ) return true;
+			if( !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == ',' || c == '-' || c == ':' || c == '.' || (c >= '0' && c <= '9')) ) return true;
 		}
 		return false;
 	}
@@ -520,20 +815,24 @@ public class Session {
 		return sb.toString();
 	}
 
-	private String getInternalTechnologyType(String technologyType) {
+	private String getInternalTechnologyType(final String technologyType) {
 		return switch (technologyType) {
 			case "autonomous-transaction-processing-serverless-19c" -> TechnologyType.AUTONOMOUS19C;
 			case "autonomous-transaction-processing-serverless", "autonomous-transaction-processing-serverless-26ai" -> TechnologyType.AUTONOMOUS26AI;
 			case "base-database-service-19c" -> TechnologyType.DB19C;
 			case "base-database-service-21c" -> TechnologyType.DB21C;
-			case "base-database-service-23ai" -> TechnologyType.DB23AI;
 			case "base-database-service-26ai" -> TechnologyType.DB26AI;
-			default -> null;
+			case "base-database-service-26ai-rac" -> TechnologyType.DB26AIRAC;
+			default -> throw new TestPilotException(CREATE_DATABASE_MISSING_DB_TYPE);
 		};
 	}
 
 	private String basicAuth() {
 		return String.format("Basic %s", Base64.getEncoder().encodeToString((String.format("%s:%s", clientId, token)).getBytes()));
+	}
+
+	private String tokenAuth(final String token) {
+		return String.format("token %s", token);
 	}
 
 	/**

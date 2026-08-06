@@ -21,10 +21,11 @@ public class TestPilotException extends RuntimeException {
 	public static final int RETRIEVE_OAUTH2_TOKEN = 8;
 	public static final int TOO_MANY_USERS_PROVIDED = 9;
 	public static final int CREATE_DATABASE_MISSING_USER_NAME = 10;
-	public static final int CREATE_DATABASE_MISSING_PASSWORD = 11;
+	public static final int CONNECTION_STRING_FORMAT_MISSING_PARAMETER = 11;
 	public static final int CREATE_DATABASE_MISSING_DB_TYPE = 12;
 	public static final int SKIP_TESTING_MISSING_OWNER = 13;
 	public static final int SKIP_TESTING_MISSING_REPOSITORY = 14;
+	public static final int SURROUND_CONNECTION_STRING_WITH_DOUBLE_QUOTES_MISSING_PARAMETER = 15;
 	public static final int SKIP_TESTING_MISSING_PREFIX_LIST = 16;
 	public static final int SKIP_TESTING_WRONG_URI = 17;
 	public static final int SKIP_TESTING_WRONG_REST_CALL = 18;
@@ -35,6 +36,7 @@ public class TestPilotException extends RuntimeException {
 	public static final int PREFIX_LIST_MISSING_PARAMETER = 23;
 	public static final int OWNER_MISSING_PARAMETER = 24;
 	public static final int REPOSITORY_MISSING_PARAMETER = 25;
+	public static final int CREATE_REGISTRATION_TOKEN_MISSING_CLIENT_ID = 26;
 	public static final int PULL_REQUEST_NUMBER_MISSING_PARAMETER = 27;
 	public static final int SKIP_TESTING_MISSING_PULL_REQUEST_NUMBER = 28;
 	public static final int DROP_DATABASE_WRONG_USER_NAME_LENGTH = 30;
@@ -42,6 +44,15 @@ public class TestPilotException extends RuntimeException {
 	public static final int DROP_DATABASE_MISSING_USER_NAME = 32;
 	public static final int DROP_DATABASE_MISSING_DB_TYPE = 33;
 	public static final int DROP_DATABASE_REST_ENDPOINT_ISSUE = 34;
+	public static final int CREATE_REGISTRATION_TOKEN_MISSING_CLIENT_SECRET = 35;
+	public static final int CREATE_REGISTRATION_TOKEN_MISSING_TOKEN = 36;
+	public static final int WRONG_CREATE_REGISTRATION_TOKEN_URI = 37;
+	public static final int WRONG_CREATE_REGISTRATION_TOKEN_REST_CALL = 38;
+	public static final int OWNER_TYPE_MISSING_PARAMETER = 39;
+	public static final int WRONG_PROVIDE_REGISTRATION_TOKEN_URI = 40;
+	public static final int WRONG_PROVIDE_REGISTRATION_TOKEN_REST_CALL = 41;
+	public static final int RETRIEVE_REGISTRATION_TOKEN = 42;
+	public static final int CREATE_REGISTRATION_TOKEN_REST_ENDPOINT_ISSUE = 43;
 
 	private final int errorCode;
 
