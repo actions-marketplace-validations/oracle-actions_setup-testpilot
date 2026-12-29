@@ -53,6 +53,19 @@ public class TestPilotException extends RuntimeException {
 	public static final int WRONG_PROVIDE_REGISTRATION_TOKEN_REST_CALL = 41;
 	public static final int RETRIEVE_REGISTRATION_TOKEN = 42;
 	public static final int CREATE_REGISTRATION_TOKEN_REST_ENDPOINT_ISSUE = 43;
+	public static final int FULLY_QUALIFIED_NAMES_MISSING_PARAMETER = 44;
+	public static final int GITHUB_OUTPUT_MISSING_ENV = 45;
+	public static final int RUNID_MISSING_ENV = 46;
+	public static final int JOBID_MISSING_ENV = 47;
+	public static final int API_HOST_MISSING_ENV = 48;
+	public static final int CLIENT_ID_MISSING_ENV = 49;
+	public static final int TOKEN_MISSING_ENV = 50;
+	public static final int INIT_SQL_SCRIPT_PATH_MISSING_PARAMETER = 51;
+	public static final int INIT_SQL_SCRIPT_PATH_NOT_FOUND = 52;
+	public static final int INIT_SQL_SCRIPT_PATH_IO_ERROR = 53;
+	public static final int INIT_SQL_SCRIPT_PATH_TOO_BIG = 54;
+	public static final int UNAUTHORIZED_SQL_STATEMENT_IN_INIT_SQL_SCRIPT = 55;
+	public static final int INIT_SQL_SCRIPT_PATH_NOT_A_FILE = 56;
 
 	private final int errorCode;
 
